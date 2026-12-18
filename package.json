@@ -13,7 +13,7 @@
     "url": "git+https://github.com/crazylulu-c2sh/pi-model-manager.git"
   },
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.19"
   },
   "pi": {
     "extensions": [
