@@ -112,3 +112,7 @@ pi는 settings.json을 시작할 때 메모리에 읽어 두고, 모델 전환 �
 - 기존 모델 업데이트: 같은 id는 필드 단위로 병합 (compat/samplingParams 보존)
 - settings.json의 나머지 필드(defaultThinkingLevel 등)는 그대로 보존
 - 저장 후 `/model`을 열면 models.json이 재로딩되어 새 모델이 목록에 나타남
+
+## 라이선스
+
+MIT — [LICENSE](LICENSE)
