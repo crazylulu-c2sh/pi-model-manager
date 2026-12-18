@@ -1,5 +1,7 @@
 # model-manager — /models
 
+[English](README.en.md) | **한국어**
+
 `~/.pi/agent/models.json` 을 대화형으로 편집하는 pi 확장.
 로컬 AI 프로바이더(OpenAI 호환, Ollama, LM Studio, Anthropic 호환)의 URL을 넣으면
 모델 목록을 자동 발견하고, 선택(멀티셀렉트)하여 models.json에 추가/제거한다.
@@ -71,7 +73,8 @@ pi를 인터랙티브로 실행한 뒤:
 
 모델을 추가하면 새 모델의 **기본 effort(생각 레벨)**를 묻습니다. 저장 위치는
 `~/.pi/agent/settings.json` → `modelThinkingLevels`, 키는 `provider/modelId`.
-레벨: `off, minimal, low, medium, high, xhigh, max`.
+레벨: `off, minimal, low, medium, high, xhigh, max` 중 그 모델에서 pi가 지원하는 것만 보여 줍니다.
+기존 값이 있으면 현재값이 표시되며 선택하면 덮어쓰기입니다.
 
 pi는 settings.json을 시작할 때 메모리에 읽어 두고, 모델 전환 시 그 메모리 값에서 모델별 effort를 찾는다.
 그래서 확장은 다음 두 가지로 디스크 변경을 반영한다.
@@ -79,9 +82,9 @@ pi는 settings.json을 시작할 때 메모리에 읽어 두고, 모델 전환 �
   이것이 없으면 새 모델이 `defaultThinkingLevel`로 떨어지고, pi가 나중에 `/settings`에서
   모델별 effort를 저장할 때 메모리의 옛 표로 디스크를 덮어써 확장이 쓴 키가 사라질 수 있다.
 - `model_select`(세션 복원 제외) 때 settings.json의 해당 모델 effort를 디스크에서 읽어 적용 —
-  다른 pi 세션에서 `/models`로 추가한 모델에도 적용된다. 기존 값이 있으면 현재값이
-표시되며 선택하면 덮어쓰기입니다. 모델/프로바이더를 제거하면 settings.json의
-해당 effort 설정도 함께 삭제하도록 확인합니다.
+  다른 pi 세션에서 `/models`로 추가한 모델에도 적용된다.
+
+모델/프로바이더를 제거하면 settings.json의 해당 effort 설정도 함께 삭제하도록 확인합니다.
 
 ### 호환 템플릿(프리셋)
 
