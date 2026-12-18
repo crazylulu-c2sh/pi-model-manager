@@ -117,6 +117,22 @@ export function updateModelThinkingLevels(changes: Record<string, string | undef
 	writeSettings(json);
 }
 
+/**
+ * Levels pi will actually use for a model (same rule as pi-ai's
+ * getSupportedThinkingLevels): a non-reasoning model only has "off"; a level
+ * mapped to null is hidden; xhigh and max exist only when explicitly mapped.
+ */
+export function levelsForModel(entry: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null> }): ModelThinkingLevel[] {
+	if (!entry.reasoning) return ["off"];
+	const map = entry.thinkingLevelMap;
+	return MODEL_THINKING_LEVELS.filter((l) => {
+		const mapped = map?.[l];
+		if (mapped === null) return false;
+		if (l === "xhigh" || l === "max") return mapped !== undefined;
+		return true;
+	});
+}
+
 /** Set (or clear, when level is undefined) the default effort for one model. */
 export function setModelThinkingLevel(provider: string, modelId: string, level: string | undefined): void {
 	updateModelThinkingLevels({ [`${provider}/${modelId}`]: level });

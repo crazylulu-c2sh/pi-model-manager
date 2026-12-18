@@ -50,12 +50,34 @@ export interface ModelsFile {
 
 export const modelsJsonPath = (): string => join(getAgentDir(), "models.json");
 
+/**
+ * Disk text each loaded ModelsFile was parsed from (null = file was absent).
+ * saveModelsFile compares it with the disk before writing, so a change another
+ * pi session made while a /models flow was open is not silently overwritten.
+ */
+const loadedText = new WeakMap<ModelsFile, string | null>();
+
+/** Thrown by saveModelsFile when models.json changed on disk since it was loaded. */
+export class ConcurrentModificationError extends Error {
+	constructor(filePath: string) {
+		super(`models.json 이 읽은 뒤에 다른 곳에서 바뀌었습니다: ${filePath}`);
+		this.name = "ConcurrentModificationError";
+	}
+}
+
+function readDiskText(filePath: string): string | null {
+	return existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
+}
+
 export function loadModelsFile(filePath = modelsJsonPath()): ModelsFile {
-	if (!existsSync(filePath)) {
-		return { providers: {} };
+	const text = readDiskText(filePath);
+	if (text === null) {
+		const empty: ModelsFile = { providers: {} };
+		loadedText.set(empty, null);
+		return empty;
 	}
 	// pi strips a UTF-8 BOM before parsing; do the same so we never reject a file pi accepts.
-	const raw = readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
+	const raw = text.replace(/^\uFEFF/, "");
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(raw);
@@ -69,10 +91,12 @@ export function loadModelsFile(filePath = modelsJsonPath()): ModelsFile {
 	if (obj.providers !== undefined && (typeof obj.providers !== "object" || obj.providers === null || Array.isArray(obj.providers))) {
 		throw new Error(`models.json 의 providers 가 객체가 아닙니다: ${filePath}`);
 	}
-	return {
+	const file: ModelsFile = {
 		...obj,
 		providers: (obj.providers ?? {}) as Record<string, ProviderEntry>,
 	};
+	loadedText.set(file, text);
+	return file;
 }
 
 const KEEP_BACKUPS = 5;
@@ -99,13 +123,13 @@ function pruneBackups(filePath: string): void {
 	}
 }
 
+const CLEARABLE_MODEL_FIELDS = ["thinkingLevelMap", "compat", "samplingParamsByThinkingLevel"] as const;
+
 /**
  * Merge model entries into a provider: entries whose id matches an existing
  * entry are replaced field-by-field (existing fields not in `entry` are kept),
  * new ids are appended. All other providers and top-level fields are untouched.
  */
-const CLEARABLE_MODEL_FIELDS = ["thinkingLevelMap", "compat", "samplingParamsByThinkingLevel"] as const;
-
 export function upsertModels(file: ModelsFile, providerId: string, entries: ModelEntry[]): void {
 	const provider = file.providers[providerId] ?? {};
 	const existing = new Map((provider.models ?? []).map((m) => [m.id, m]));
@@ -127,6 +151,15 @@ export function upsertModels(file: ModelsFile, providerId: string, entries: Mode
 	}
 	provider.models = [...existing.values()];
 	file.providers[providerId] = provider;
+}
+
+/** Replace one model entry wholesale (the model editor owns every field). Returns false when absent. */
+export function replaceModel(file: ModelsFile, providerId: string, entry: ModelEntry): boolean {
+	const models = file.providers[providerId]?.models;
+	const i = models?.findIndex((m) => m.id === entry.id) ?? -1;
+	if (!models || i < 0) return false;
+	models[i] = entry;
+	return true;
 }
 
 export function removeModels(file: ModelsFile, providerId: string, ids: Set<string>): void {
@@ -209,7 +242,10 @@ function uniqueBackupPath(filePath: string): string {
  * therefore sees either the old or the new file — never a missing one, which
  * pi silently treats as "no custom models".
  */
-export function saveModelsFile(file: ModelsFile, filePath = modelsJsonPath()): SaveResult {
+export function saveModelsFile(file: ModelsFile, filePath = modelsJsonPath(), opts: { force?: boolean } = {}): SaveResult {
+	if (!opts.force && loadedText.has(file) && loadedText.get(file) !== readDiskText(filePath)) {
+		throw new ConcurrentModificationError(filePath);
+	}
 	const json = JSON.stringify(file, null, 2) + "\n";
 	JSON.parse(json); // validate before touching anything
 	const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
@@ -230,6 +266,7 @@ export function saveModelsFile(file: ModelsFile, filePath = modelsJsonPath()): S
 		throw err;
 	}
 	if (backup) pruneBackups(filePath);
+	loadedText.set(file, json); // further saves of the same object compare against what we wrote
 	return { path: filePath, backup };
 }
 

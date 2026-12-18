@@ -3,10 +3,22 @@
   "version": "1.1.0",
   "type": "module",
   "description": "/models for the pi coding agent: interactive models.json editor for local AI providers (OpenAI-compatible, LM Studio, Ollama, Anthropic-compatible) with model discovery and multi-select.",
-  "keywords": ["pi-package", "pi-extension"],
-  "license": "MIT",
-  "engines": { "node": ">=20.19" },
-  "pi": { "extensions": ["./index.ts"] },
+  "keywords": [
+    "pi-package",
+    "pi-extension"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/crazylulu-c2sh/pi-model-manager.git"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
   "scripts": {
     "check": "tsc -p tsconfig.json",
     "test": "node --experimental-strip-types --test test/*.test.ts"
@@ -14,6 +26,14 @@
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",

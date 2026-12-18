@@ -46,9 +46,13 @@ export const API_FOR_KIND: Record<ApiKind, string> = {
 export interface DiscoveredModel {
 	id: string;
 	name?: string;
+	/** Extra info shown in the picker only (never stored), e.g. Ollama parameter size. */
+	detail?: string;
 	["contextWindow"]?: number;
 	["maxTokens"]?: number;
 	input: Array<"text" | "image">;
+	/** True when the server reported the input modalities (LM Studio `type`), not just a text-only default. */
+	inputKnown?: boolean;
 }
 
 /** Error whose code signals "this endpoint cannot list models". */
@@ -129,9 +133,17 @@ async function discoverOpenAi(apiBase: string, apiKey: string | undefined, signa
 		}));
 }
 
+/**
+ * LM Studio REST v0 entry. Context is top-level `max_context_length`; `type`
+ * is "llm" | "vlm" | "embeddings" | …. `meta` is kept as a fallback for older
+ * servers.
+ */
 interface LmStudioModel {
 	id: string;
 	name?: string;
+	type?: string;
+	["max_context_length"]?: number;
+	["loaded_context_length"]?: number;
 	meta?: { ["context_length"]?: number; ["max_tokens"]?: number };
 }
 
@@ -141,19 +153,23 @@ async function discoverLmStudio(root: string, _apiKey: string | undefined, signa
 	if (!list.length) throw new Error(`${root}/api/v0/models 로 모델 목록이 비어 왔습니다.`);
 	return list
 		.filter((m) => typeof m.id === "string" && m.id.length > 0)
+		// Embedding models cannot chat; listing them only invites mistakes.
+		.filter((m) => m.type !== "embeddings" && m.type !== "embedding")
 		.map((m) => ({
 			id: m.id,
 			name: m.name ?? m.id,
-			["contextWindow"]: m.meta?.["context_length"],
+			detail: m.type,
+			["contextWindow"]: m["max_context_length"] ?? m.meta?.["context_length"],
 			["maxTokens"]: m.meta?.["max_tokens"],
-			input: ["text"] as Array<"text" | "image">,
+			input: (m.type === "vlm" ? ["text", "image"] : ["text"]) as Array<"text" | "image">,
+			inputKnown: m.type !== undefined,
 		}));
 }
 
+/** Ollama /api/tags entry: size info lives under `details`; there is no context length here. */
 interface OllamaTag {
 	name: string;
-	["parameter_size"]?: string;
-	details?: { context_length?: number };
+	details?: { ["parameter_size"]?: string; ["quantization_level"]?: string };
 }
 
 async function discoverOllama(root: string, _apiKey: string | undefined, signal: AbortSignal | undefined): Promise<DiscoveredModel[]> {
@@ -164,8 +180,8 @@ async function discoverOllama(root: string, _apiKey: string | undefined, signal:
 		.filter((m) => typeof m.name === "string" && m.name.length > 0)
 		.map((m) => ({
 			id: m.name,
-			name: `${m.name} (${m["parameter_size"] ?? "?"})`,
-			["contextWindow"]: m.details?.context_length,
+			name: m.name,
+			detail: [m.details?.["parameter_size"], m.details?.["quantization_level"]].filter(Boolean).join(" ") || undefined,
 			input: ["text"] as Array<"text" | "image">,
 		}));
 }
@@ -184,8 +200,8 @@ export async function discoverModels(
 	const root = normalizeRoot(baseUrl);
 	switch (kind) {
 		case "openai":
-			// Same normalization as what gets stored, so listing and inference agree.
-			return discoverOpenAi(storageBaseUrl("openai", baseUrl), apiKey, signal);
+			// `baseUrl` is the API root as stored, so listing and inference agree.
+			return discoverOpenAi(stripListingPath(baseUrl), apiKey, signal);
 		case "lmstudio":
 			return discoverLmStudio(root, apiKey, signal);
 		case "ollama":
@@ -195,19 +211,35 @@ export async function discoverModels(
 	}
 }
 
+/** Drop trailing slashes and a pasted discovery path (…/models, …/v1/models -> …/v1). */
+export function stripListingPath(raw: string): string {
+	return raw.trim().replace(/\/+$/, "").replace(/\/models$/, "");
+}
+
 /**
  * The baseUrl stored in models.json must be the API root, not the discovery
  * URL: pi appends /chat/completions (openai) or /v1/messages (anthropic) to it.
- * Users commonly paste the listing URL (…/v1/models), so normalize it here.
+ * Users commonly paste the listing URL (…/v1/models), so strip that.
+ *
+ * `/v1` is appended only for LM Studio and Ollama, whose OpenAI-compatible API
+ * always lives at /v1. A generic OpenAI-compatible root may legitimately not
+ * end in /v1 (…/v1beta/openai, …/api/paas/v4), so for "openai" the caller
+ * decides via `needsV1Suffix()` and asks the user.
  */
 export function storageBaseUrl(kind: ApiKind, raw: string): string {
-	// Keep any path prefix (proxies: https://gw.example/relay/v1); only fix the
-	// common mistakes: a trailing discovery path (…/models) or a missing /v1.
-	let u = raw.trim().replace(/\/+$/, "");
-	u = u.replace(/\/v1\/models$/, "/v1").replace(/\/models$/, "");
-	if (kind === "anthropic") return u; // pi expects …/v1 for proxies; keep as entered
-	if (!u.endsWith("/v1")) u += "/v1";
+	const u = stripListingPath(raw);
+	if ((kind === "lmstudio" || kind === "ollama") && !u.endsWith("/v1")) return `${u}/v1`;
 	return u;
+}
+
+/** True when an OpenAI-compatible root does not end in a version segment (/v1, /v4, /v1beta/openai, …). */
+export function needsV1Suffix(url: string): boolean {
+	try {
+		const path = new URL(url).pathname.replace(/\/+$/, "");
+		return !/\/v\d+[a-z0-9]*(\/|$)/i.test(path);
+	} catch {
+		return false;
+	}
 }
 
 /** Suggest a provider id from a baseUrl, e.g. http://192.0.2.10:1234/v1 + "openai" -> "openai-192.0.2.10-1234". */
