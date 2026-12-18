@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      # pi packages are released together; update them in one PR so they stay in sync.
+      pi:
+        patterns:
+          - "@earendil-works/*"
+      dev-tools:
+        patterns:
+          - typescript
+          - "@types/*"
+        update-types:
+          - minor
+          - patch
